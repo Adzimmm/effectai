@@ -16,3 +16,6 @@ __pycache__/
 /.nightly-input
 /craft-i18n
 /craft-fonts
+
+__pycache__/
+/adzim/launcher/target

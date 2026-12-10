@@ -79,6 +79,11 @@ pub fn write_settings(dir: &Path, settings: &AgentSettings) -> std::io::Result<(
 /// launcher's switch. EffectCraft had no agent consent of its own before the switch, so without the
 /// flag agents get a session without a window, as `mcp` always gave them.
 pub fn allowed_now() -> bool {
+    // EffectAI: the brain of the app's Agent panel (its launcher sets ADZIM_DIR, which the brain and this CLI
+    // inherit) works in the open window: the panel is the person's consent, not ArtCraft Launcher's switch.
+    if std::env::var_os("ADZIM_DIR").is_some() {
+        return true;
+    }
     shared::agents_allowed(shared::mcp_flag(), shared::launcher_allows(LAUNCHER_APP_ID), false)
 }
 

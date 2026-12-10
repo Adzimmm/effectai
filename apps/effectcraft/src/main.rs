@@ -15,6 +15,8 @@
 #![cfg_attr(all(target_os = "windows", not(debug_assertions)), windows_subsystem = "windows")]
 
 // Built everywhere so its tests run on every platform; only Linux AppImages use it.
+/// EffectAI: the Agent panel (AdzimKraf fork-only).
+mod adzim_panel;
 mod appearance;
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 mod appimage;
@@ -201,10 +203,15 @@ fn agents(ctx: &egui::Context, control_port: Option<u16>) -> effectcraft_ui_egui
     if let Some(dir) = &dir {
         craft_control::agents::remove_stale_connection(dir);
     }
-    let switch = craft_control::agents::AgentSwitch::watch(LAUNCHER_APP_ID, {
-        let ctx = ctx.clone();
-        move || ctx.request_repaint()
-    });
+    // EffectAI: the Agent panel is the person's consent (its launcher sets ADZIM_DIR), not ArtCraft Launcher's switch
+    let switch = if std::env::var_os("ADZIM_DIR").is_some() {
+        craft_control::agents::AgentSwitch::fixed(true, true)
+    } else {
+        craft_control::agents::AgentSwitch::watch(LAUNCHER_APP_ID, {
+            let ctx = ctx.clone();
+            move || ctx.request_repaint()
+        })
+    };
     let settings = dir.as_deref().map(cli::read_settings).unwrap_or_default();
     let save_dir = dir.clone();
     let save: effectcraft_ui_egui::agents::SaveFn = Box::new(move |settings| match &save_dir {
@@ -617,7 +624,9 @@ fn run_desktop(reporter: &crash_report::Shutdown, arguments: &[std::ffi::OsStrin
             // reported in a toast and forgotten).
             let _ = session.execute("window.restoreScriptPanels", json!({}));
             let mut app = EffectcraftApp::new(session);
-            app.set_startup_update_check(stable_services() && startup_update_check(control_port));
+            // EffectAI: never takes EffectCraft releases (they would replace this fork)
+            let _ = (stable_services(), startup_update_check(control_port));
+            app.set_startup_update_check(false);
             app.set_gpu_failure_bridge(gpu_failures);
             app.ui.start_screen = show_home;
             let interruption = if previous_nightly_unclean {
@@ -827,7 +836,18 @@ impl eframe::App for Desktop {
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
+        // EffectAI: when the project gets its first composition (the Agent made one) while Home is showing, show it
+        static HAD_COMP: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+        let has_comp = self.app.session.active_comp_id().is_some();
+        if has_comp && !HAD_COMP.swap(true, std::sync::atomic::Ordering::Relaxed) && self.app.ui.start_screen {
+            self.app.ui.start_screen = false;
+        }
+        if !has_comp {
+            HAD_COMP.store(false, std::sync::atomic::Ordering::Relaxed);
+        }
         self.app.ui(ui, frame);
+        // EffectAI: the Agent panel over the window
+        adzim_panel::show(ui.ctx(), "EffectAI");
         // A file dialog this frame's commands opened (or one that closed) syncs the menu again.
         #[cfg(target_os = "macos")]
         self.menu_sync.after(&mut self.app, |app| self.menu.update(app, ui.ctx()));
@@ -871,6 +891,8 @@ impl eframe::App for Desktop {
     }
 
     fn raw_input_hook(&mut self, ctx: &egui::Context, raw_input: &mut egui::RawInput) {
+        // EffectAI: files dropped on the Agent panel are its references, not media to import
+        adzim_panel::take_drop(raw_input);
         #[cfg(target_os = "macos")]
         self.apple_events.feed(self.app.is_ready(), ctx, raw_input);
         self.app.raw_input_hook(ctx, raw_input);
