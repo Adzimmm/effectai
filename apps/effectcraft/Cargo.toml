@@ -10,6 +10,8 @@ default-run = "effectcraft"
 workspace = true
 
 [dependencies]
+# the Agent panel, shared with the other apps (adzim-agent, beside this repo)
+adzim-agent = { path = "../../../adzim-agent" }
 craft-nightly = { workspace = true }
 effectcraft-engine = { workspace = true }
 effectcraft-host = { workspace = true }

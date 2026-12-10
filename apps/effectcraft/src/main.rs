@@ -16,7 +16,7 @@
 
 // Built everywhere so its tests run on every platform; only Linux AppImages use it.
 /// EffectAI: the Agent panel (AdzimKraf fork-only).
-mod adzim_panel;
+use adzim_agent as adzim_panel;
 mod appearance;
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 mod appimage;
