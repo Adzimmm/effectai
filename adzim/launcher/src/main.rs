@@ -1,7 +1,8 @@
 //! EffectAI's launcher on Windows (copied from WordAI's and adapted).
 //!
 //! Installed as `<App>\EffectAI.exe` beside the engine (`effectcraft.exe`), `adzim\` (the brain `kraf_otak.py`, its
-//! guide `EFFECTAI.md`, `build.json`, `effectcraft-cli.exe`) and `tools\` (uv.exe, codex.exe). It:
+//! guide `EFFECTAI.md`, `build.json`, `effectcraft-cli.exe`) and `tools\` (uv.exe, codex.exe): its own,
+//! or the suite's `..\tools` (`tools_dir`). It:
 //! 1. keeps EffectCraft's settings in `%APPDATA%\EffectAI` (EFFECTCRAFT_CONFIG_DIR) and the Agent's chat in its
 //!    `adzim\`, and starts the chat empty;
 //! 2. gives the Agent the whole system drive as its folders (the editor gave it full access), in the agent settings
@@ -58,8 +59,19 @@ fn end_brain(dir: &Path) {
     let _ = std::fs::remove_file(pid_file);
 }
 
-/// Whether an EffectAI engine from this folder is running already.
+/// Whether an EffectAI engine from this folder is running: Windows lets nobody open a running program's file for writing. By
+/// its file, not its name: an official EffectCraft's `effectcraft.exe` elsewhere on the PC is another program.
 fn running(engine: &Path) -> bool {
+    match std::fs::OpenOptions::new().write(true).open(engine) {
+        Err(e) if e.raw_os_error() == Some(32) => true, // ERROR_SHARING_VIOLATION
+        // a folder this account can't write to: by the name after all
+        Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => name_running(engine),
+        _ => false,
+    }
+}
+
+/// Whether any program with the engine's file name is running.
+fn name_running(engine: &Path) -> bool {
     let name = engine.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
     no_window(Command::new("tasklist").args(["/FI", &format!("IMAGENAME eq {name}"), "/FO", "CSV", "/NH"]).stdin(Stdio::null()).stderr(Stdio::null()))
         .output()
@@ -79,6 +91,16 @@ fn full_access(data: &Path) {
     let _ = std::fs::write(data.join("agents.json"), text);
 }
 
+/// The folder with uv.exe, codex.exe and the other tools: the app's own `tools\` when it has one (its folder copied
+/// alone), else the one the suite's apps share, beside their folders.
+fn tools_dir(here: &Path) -> PathBuf {
+    let own = here.join("tools");
+    match here.parent() {
+        Some(suite) if !own.join("uv.exe").is_file() => suite.join("tools"),
+        _ => own,
+    }
+}
+
 fn main() {
     let exe = std::env::current_exe().expect("own path");
     let here = exe.parent().expect("own folder").to_path_buf();
@@ -93,7 +115,7 @@ fn main() {
     let _ = std::fs::create_dir_all(home.join("Adzim").join(app)); // where the Agent puts finished files
     full_access(&data);
 
-    let tools = here.join("tools");
+    let tools = tools_dir(&here);
     let path = std::env::join_paths(std::iter::once(tools.clone()).chain(std::env::var_os("PATH").iter().flat_map(std::env::split_paths)))
         .unwrap_or_default();
     let mut app_cmd = Command::new(&engine);
@@ -108,30 +130,64 @@ fn main() {
         .stdin(Stdio::null())
         .stdout(Stdio::null());
 
-    // EffectAI is open already: hand the files over to it
-    if running(&engine) {
-        let _ = app_cmd.spawn();
-        return;
-    }
-    // a brain left from a crash, then a fresh start with an empty chat (the brain clears it when the app quits, too)
-    end_brain(&dir);
-    let _ = std::fs::write(dir.join("state.json"), r#"{"lines": [], "busy": false, "status": ""}"#);
-    let _ = std::fs::write(dir.join("sessions.json"), "{}");
-    for f in std::fs::read_dir(dir.join("inbox")).into_iter().flatten().flatten() {
-        let _ = std::fs::remove_file(f.path());
-    }
-    for f in ["clear", "stop", "login", "login_cancel", "logout", "login.json"] {
-        let _ = std::fs::remove_file(dir.join(f));
-    }
+    // a second launch opens its files in a second window (EffectCraft hands nothing over); both share the chat, so only the
+    // first one starts it empty
     let app_log = dir.join("app.log");
-    if app_log.is_file() {
-        let _ = std::fs::rename(&app_log, dir.join("app.prev.log"));
+    if !running(&engine) {
+        // a brain left from a crash, then a fresh start with an empty chat (the brain clears it when the app quits, too)
+        end_brain(&dir);
+        let _ = std::fs::write(dir.join("state.json"), r#"{"lines": [], "busy": false, "status": ""}"#);
+        let _ = std::fs::write(dir.join("sessions.json"), "{}");
+        for f in std::fs::read_dir(dir.join("inbox")).into_iter().flatten().flatten() {
+            let _ = std::fs::remove_file(f.path());
+        }
+        for f in ["clear", "stop", "login", "login_cancel", "logout", "login.json"] {
+            let _ = std::fs::remove_file(dir.join(f));
+        }
+        if app_log.is_file() {
+            let _ = std::fs::rename(&app_log, dir.join("app.prev.log"));
+        }
     }
     app_cmd.stderr(log_file(&app_log));
     let status = app_cmd.spawn().and_then(|mut c| c.wait());
     if let Err(e) = &status {
         alert(app, &format!("{app} could not start: {e}\n{}", engine.display()));
     }
-    // the app is gone: its brain too (it also notices by itself, within a second)
-    end_brain(&dir);
+    // the last window is gone: its brain too (it also notices by itself, within a second). A helper the engine started
+    // from its own file may take a moment longer
+    let last = (0..10).any(|i| {
+        std::thread::sleep(std::time::Duration::from_millis(if i == 0 { 0 } else { 200 }));
+        !running(&engine)
+    });
+    if last {
+        end_brain(&dir);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_apps_own_tools_win_over_the_shared_ones() {
+        let suite = std::env::temp_dir().join(format!("effectai-tools-test-{}", std::process::id()));
+        let app = suite.join("App");
+        std::fs::create_dir_all(app.join("tools")).unwrap();
+        assert_eq!(tools_dir(&app), suite.join("tools"), "a tools folder without uv.exe is not one");
+        std::fs::write(app.join("tools").join("uv.exe"), "").unwrap();
+        assert_eq!(tools_dir(&app), app.join("tools"));
+        let _ = std::fs::remove_dir_all(&suite);
+    }
+
+    #[test]
+    fn an_engine_counts_as_running_by_its_file_not_its_name() {
+        let dir = std::env::temp_dir().join(format!("effectai-running-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        // this test's own program is running; a copy of it with the same name is not
+        let me = std::env::current_exe().unwrap();
+        let copy = dir.join(me.file_name().unwrap());
+        std::fs::copy(&me, &copy).unwrap();
+        assert!(running(&me) && !running(&copy));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }
