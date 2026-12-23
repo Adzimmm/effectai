@@ -24,7 +24,7 @@ cp target/release/effectcraft "$APP/Contents/MacOS/effectai-engine"
 cp adzim/app-launcher.zsh "$APP/Contents/MacOS/$NAME"
 chmod 755 "$APP/Contents/MacOS/$NAME"
 cp target/release/effectcraft-cli "$APP/Contents/MacOS/effectcraft-cli"
-cp ../adzim-agent/brain/{kraf_otak.py,agent_jobs.py} adzim/EFFECTAI.md "$APP/Contents/Resources/adzim/"   # the brain is shared (adzim-agent)
+cp ../adzim-agent/brain/{kraf_otak.py,agent_jobs.py,agent_login.py,agent_pictures.py} adzim/EFFECTAI.md "$APP/Contents/Resources/adzim/"   # the brain is shared (adzim-agent)
 # the icon, from the 1024 px logo (macOS's own sips and iconutil)
 ICONSET="$WORK/$NAME.iconset"; mkdir -p "$ICONSET"
 for s in 16 32 128 256 512; do
