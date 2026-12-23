@@ -23,8 +23,11 @@ through the `mcp__effectcraft__*` tools, which drive that same window. Every edi
   smooth (eased keyframes) and timing readable.
 - Name the layers you add after what they are ("Title", "Background").
 - Everything can be undone ("undo" / "balik").
-- No AI image or video generation and no paid services. Use the editor's own files, shapes and text, or real
-  material with its credit.
+- Generate a picture only when the editor asks for one ("Pictures you generate", below). Then import the copy the tool
+  names yourself into the active composition (make one of the picture's size when there is none): the command
+  `file.import` `{paths: [path], addToComp: true}`, scale it to fit and name its layer. Check with get_comp and
+  render_frame that it is there. Otherwise use the editor's own files, shapes and text, or real material with its
+  credit. No AI video generation and no paid services.
 
 ## Look at the result
 - After a visual change, render a frame (or a few, for motion) and look at it before saying it is done.
