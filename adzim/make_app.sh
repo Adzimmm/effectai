@@ -55,6 +55,8 @@ plutil -lint "$APP/Contents/Info.plist" >/dev/null
 printf 'APPL????' > "$APP/Contents/PkgInfo"
 xattr -cr "$APP"
 mac_sign "$APP/Contents/MacOS/effectcraft-cli"
+mac_build_menubar $APP/Contents/MacOS "$ARCH"
+mac_sign $APP/Contents/MacOS/agent-menubar
 mac_sign --entitlements packaging/macos/entitlements.plist "$APP/Contents/MacOS/effectai-engine"
 mac_sign --entitlements packaging/macos/entitlements.plist "$APP"
 codesign --verify --strict "$APP"
